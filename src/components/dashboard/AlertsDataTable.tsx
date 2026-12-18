@@ -61,7 +61,7 @@ export function AlertsDataTable({
   isLoading = false,
   pageSize = 6,
   title = "Recent Security Alerts",
-  description = "Live prioritized detections triaged by autonomous multi-agent sensors",
+  description = "Prioritized detections triaged by multi-agent sensors",
 }: AlertsDataTableProps) {
   const [sorting, setSorting] = useState<SortingState>([
     { id: "timestamp", desc: true },

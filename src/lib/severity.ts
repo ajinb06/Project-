@@ -131,6 +131,18 @@ export const AGENT_STATUS_META: Record<
     dotClass: "bg-amber-500",
     pulse: true,
   },
+  disconnected: {
+    label: "Disconnected",
+    badgeClass: "border-red-500/30 bg-red-500/10 text-red-400",
+    dotClass: "bg-red-500",
+    pulse: false,
+  },
+  unavailable: {
+    label: "Unavailable",
+    badgeClass: "border-zinc-700 bg-zinc-900/90 text-zinc-400",
+    dotClass: "bg-zinc-600",
+    pulse: false,
+  },
 };
 
 export const NODE_STATE_META: Record<

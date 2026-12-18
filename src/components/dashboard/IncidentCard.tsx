@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, Bot, Server } from "lucide-react";
+import { EmptyState } from "@/components/common/EmptyState";
 import { SeverityBadge } from "@/components/common/SeverityBadge";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -88,13 +89,20 @@ export function ActiveIncidentsPanel({
       </CardHeader>
 
       <CardContent className="flex-1 space-y-2.5 pt-4">
-        {isLoading
-          ? Array.from({ length: limit }).map((_, idx) => (
-              <Skeleton key={idx} className="h-24 w-full" />
-            ))
-          : visibleIncidents.map((incident) => (
-              <IncidentCard key={incident.id} incident={incident} />
-            ))}
+        {isLoading ? (
+          Array.from({ length: limit }).map((_, idx) => (
+            <Skeleton key={idx} className="h-24 w-full" />
+          ))
+        ) : visibleIncidents.length === 0 ? (
+          <EmptyState
+            title="No active incidents"
+            description="No correlated threat cases are currently open in this view."
+          />
+        ) : (
+          visibleIncidents.map((incident) => (
+            <IncidentCard key={incident.id} incident={incident} />
+          ))
+        )}
       </CardContent>
     </Card>
   );

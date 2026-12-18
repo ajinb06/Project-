@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useSocData } from "@/hooks";
+import { useAuth, useSocData } from "@/hooks";
 import { SocLayout } from "@/layouts/SocLayout";
 import { AgentsPage } from "@/pages/AgentsPage";
 import { AlertsPage } from "@/pages/AlertsPage";
@@ -12,13 +12,16 @@ import { ReportsAuditPage } from "@/pages/ReportsAuditPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
 export function App() {
-  const socState = useSocData();
+  const authState = useAuth();
+  const socState = useSocData(authState.authRevision);
 
   return (
     <TooltipProvider delayDuration={200}>
       <BrowserRouter>
         <Routes>
-          <Route element={<SocLayout socState={socState} />}>
+          <Route
+            element={<SocLayout socState={socState} authState={authState} />}
+          >
             <Route path="/" element={<OverviewPage socState={socState} />} />
             <Route path="/alerts" element={<AlertsPage socState={socState} />} />
             <Route

@@ -7,6 +7,7 @@ import {
   Server,
   ShieldBan,
 } from "lucide-react";
+import { EmptyState } from "@/components/common/EmptyState";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +30,13 @@ export function NetworkSummaryCard({
   summary,
   isLoading = false,
 }: NetworkSummaryCardProps) {
+  const isolatedCount = summary.affectedNodes.filter(
+    (node) => node.state === "isolated"
+  ).length;
+  const atRiskCount = summary.affectedNodes.filter(
+    (node) => node.state === "at_risk"
+  ).length;
+
   return (
     <Card className="flex flex-col">
       <CardHeader className="flex flex-row items-center justify-between border-b border-zinc-800/70 pb-4">
@@ -92,7 +100,7 @@ export function NetworkSummaryCard({
                   {summary.affectedNodeCount}
                 </p>
                 <p className="mt-1 font-mono text-[10px] text-zinc-500">
-                  2 isolated · 2 at risk
+                  {isolatedCount} isolated · {atRiskCount} at risk
                 </p>
               </div>
             </div>
@@ -106,33 +114,40 @@ export function NetworkSummaryCard({
                 <span>State / Flows</span>
               </div>
 
-              <div className="space-y-2">
-                {summary.affectedNodes.map((node) => (
-                  <div
-                    key={node.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-[#08080A]/80 px-3 py-2.5 text-xs"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Server className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                      <div>
-                        <p className="font-mono font-medium text-zinc-100">
-                          {node.hostname}
-                        </p>
-                        <p className="font-mono text-[11px] text-zinc-500">
-                          {node.ip} · {node.segment}
-                        </p>
+              {summary.affectedNodes.length === 0 ? (
+                <EmptyState
+                  title="No flagged network nodes"
+                  description="No hosts are currently marked at-risk or isolated."
+                />
+              ) : (
+                <div className="space-y-2">
+                  {summary.affectedNodes.map((node) => (
+                    <div
+                      key={node.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-[#08080A]/80 px-3 py-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Server className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                        <div>
+                          <p className="font-mono font-medium text-zinc-100">
+                            {node.hostname}
+                          </p>
+                          <p className="font-mono text-[11px] text-zinc-500">
+                            {node.ip} · {node.segment}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                          {node.suspiciousFlows} flagged
+                        </span>
+                        <StatusBadge kind="node" status={node.state} />
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                        {node.suspiciousFlows} flagged
-                      </span>
-                      <StatusBadge kind="node" status={node.state} />
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </>
         )}

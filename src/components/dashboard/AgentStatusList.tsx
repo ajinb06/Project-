@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, Bot, Cpu } from "lucide-react";
+import { EmptyState } from "@/components/common/EmptyState";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,7 +11,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatCount } from "@/lib/utils";
+import { cn, formatCount } from "@/lib/utils";
+import { isAgentAvailable } from "@/services";
 import type { AiAgentInfo } from "@/types";
 
 interface AgentStatusItemProps {
@@ -18,8 +20,15 @@ interface AgentStatusItemProps {
 }
 
 export function AgentStatusItem({ agent }: AgentStatusItemProps) {
+  const available = isAgentAvailable(agent);
+
   return (
-    <div className="rounded-lg border border-zinc-800/80 bg-[#08080A]/90 p-3.5 transition-colors hover:border-zinc-700">
+    <div
+      className={cn(
+        "rounded-lg border border-zinc-800/80 bg-[#08080A]/90 p-3.5 transition-colors hover:border-zinc-700",
+        !available && "border-zinc-800/60 opacity-80"
+      )}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-200">
@@ -35,15 +44,21 @@ export function AgentStatusItem({ agent }: AgentStatusItemProps) {
         <StatusBadge kind="agent" status={agent.status} />
       </div>
 
-      <p className="mt-2.5 text-xs text-zinc-300">{agent.currentTask}</p>
+      <p className="mt-2.5 text-xs text-zinc-300">
+        {available
+          ? agent.currentTask
+          : agent.currentTask || "Agent heartbeat unavailable"}
+      </p>
 
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/60 pt-2 font-mono text-[11px] text-zinc-400 tabular-nums">
         <span className="inline-flex items-center gap-1">
           <Cpu className="h-3 w-3 text-zinc-500" />
-          {formatCount(agent.throughputPerMin)} ev/min
+          {available ? `${formatCount(agent.throughputPerMin)} ev/min` : "-- ev/min"}
         </span>
-        <span>{agent.avgLatencyMs} ms</span>
-        <span className="text-emerald-400">{agent.confidenceScore}% conf</span>
+        <span>{available ? `${agent.avgLatencyMs} ms` : "-- ms"}</span>
+        <span className={available ? "text-emerald-400" : "text-zinc-500"}>
+          {available ? `${agent.confidenceScore}% conf` : "N/A"}
+        </span>
         <span className="text-zinc-500">{agent.lastHeartbeat}</span>
       </div>
     </div>
@@ -62,6 +77,7 @@ export function AgentStatusList({
   const activeCount = agents.filter(
     (agent) => agent.status === "active" || agent.status === "analyzing"
   ).length;
+  const unavailableCount = agents.filter((agent) => !isAgentAvailable(agent)).length;
 
   return (
     <Card className="flex flex-col">
@@ -69,7 +85,8 @@ export function AgentStatusList({
         <div>
           <CardTitle>AI Agent Status</CardTitle>
           <CardDescription className="mt-1">
-            {activeCount} of {agents.length} autonomous multi-agent workers engaged
+            {activeCount} of {agents.length} workers engaged
+            {unavailableCount > 0 ? ` · ${unavailableCount} unavailable` : ""}
           </CardDescription>
         </div>
         <Button asChild variant="ghost" size="sm" className="text-xs text-zinc-300">
@@ -81,13 +98,18 @@ export function AgentStatusList({
       </CardHeader>
 
       <CardContent className="flex-1 space-y-2.5 pt-4">
-        {isLoading
-          ? Array.from({ length: 5 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-24 w-full" />
-            ))
-          : agents.map((agent) => (
-              <AgentStatusItem key={agent.id} agent={agent} />
-            ))}
+        {isLoading ? (
+          Array.from({ length: 5 }).map((_, idx) => (
+            <Skeleton key={idx} className="h-24 w-full" />
+          ))
+        ) : agents.length === 0 ? (
+          <EmptyState
+            title="No agents registered"
+            description="No AI agent telemetry workers were returned by the orchestrator."
+          />
+        ) : (
+          agents.map((agent) => <AgentStatusItem key={agent.id} agent={agent} />)
+        )}
       </CardContent>
     </Card>
   );

@@ -1,18 +1,24 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { APP_CONFIG } from "@/config/env";
 import {
-  MOCK_AI_AGENTS,
-  MOCK_AUDIT_LOGS,
-  MOCK_INCIDENTS,
-  MOCK_KPI_METRICS,
-  MOCK_NETWORK_SUMMARY,
-  MOCK_NOTIFICATIONS,
-  MOCK_SECURITY_ALERTS,
-  MOCK_SECURITY_EVENTS_BY_RANGE,
-  MOCK_SEVERITY_DISTRIBUTION,
-} from "@/mock-data";
+  connectTelemetryWebSocket,
+  fetchAgents,
+  fetchAlerts,
+  fetchAuditLogs,
+  fetchIncidents,
+  fetchNetworkSummary,
+  fetchNotifications,
+  fetchOverviewAnalytics,
+  getStoredAuthToken,
+  markAllNotificationsReadRequest,
+  markNotificationReadRequest,
+  normalizeApiError,
+} from "@/services";
 import type {
   AiAgentInfo,
+  ApiErrorShape,
   AuditLogEntry,
+  DataSourceMode,
   Incident,
   KpiMetric,
   NetworkSecuritySummary,
@@ -20,6 +26,7 @@ import type {
   SecurityEventPoint,
   SeverityDistributionItem,
   SocNotification,
+  TelemetryProvenance,
   TimeRangeOption,
 } from "@/types";
 
@@ -34,73 +41,264 @@ export interface SocOverviewState {
   notifications: SocNotification[];
   auditLogs: AuditLogEntry[];
   isLoading: boolean;
+  isAnalyticsLoading: boolean;
+  isRefreshing: boolean;
+  error: ApiErrorShape | null;
+  dataMode: DataSourceMode;
+  isDemoMode: boolean;
+  provenance: TelemetryProvenance;
   lastSyncedAt: string;
   timeRange: TimeRangeOption;
   setTimeRange: (range: TimeRangeOption) => void;
-  refreshTelemetry: () => void;
+  refreshTelemetry: () => Promise<void>;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
 }
 
+const EMPTY_NETWORK_SUMMARY: NetworkSecuritySummary = {
+  monitoredAssets: 0,
+  assetBreakdown: {
+    servers: 0,
+    endpoints: 0,
+    cloudWorkloads: 0,
+    gateways: 0,
+  },
+  suspiciousConnections: 0,
+  blockedConnections24h: 0,
+  affectedNodeCount: 0,
+  affectedNodes: [],
+};
+
+function formatUtcTimestamp(date: Date): string {
+  const hh = String(date.getUTCHours()).padStart(2, "0");
+  const mm = String(date.getUTCMinutes()).padStart(2, "0");
+  const ss = String(date.getUTCSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss} UTC`;
+}
+
 /**
- * Provides SOC telemetry state backed by isolated mock datasets.
- * Designed as a clean integration boundary for future REST/WebSocket APIs.
+ * Provides centralized SOC telemetry state via the service layer.
+ * Supports explicit Demo Mode (isolated mock datasets) and FastAPI API Mode.
  */
-export function useSocData(): SocOverviewState {
+export function useSocData(authRevision = 0): SocOverviewState {
   const [timeRange, setTimeRange] = useState<TimeRangeOption>("24H");
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string>("14:49:10 UTC");
-  const [notifications, setNotifications] =
-    useState<SocNotification[]>(MOCK_NOTIFICATIONS);
+  const [kpis, setKpis] = useState<KpiMetric[]>([]);
+  const [eventSeries, setEventSeries] = useState<SecurityEventPoint[]>([]);
+  const [severityDistribution, setSeverityDistribution] = useState<
+    SeverityDistributionItem[]
+  >([]);
+  const [alerts, setAlerts] = useState<SecurityAlert[]>([]);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [agents, setAgents] = useState<AiAgentInfo[]>([]);
+  const [networkSummary, setNetworkSummary] = useState<NetworkSecuritySummary>(
+    EMPTY_NETWORK_SUMMARY
+  );
+  const [notifications, setNotifications] = useState<SocNotification[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [provenance, setProvenance] = useState<TelemetryProvenance>(
+    APP_CONFIG.isDemoMode ? "demo_mock" : "verified_telemetry"
+  );
+
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isAnalyticsLoading, setIsAnalyticsLoading] = useState<boolean>(false);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [error, setError] = useState<ApiErrorShape | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>("Pending sync");
+
+  const hasLoadedInitiallyRef = useRef<boolean>(false);
+  const activeTimeRangeRef = useRef<TimeRangeOption>(timeRange);
+  activeTimeRangeRef.current = timeRange;
+
+  const loadAllTelemetry = useCallback(
+    async (
+      requestedRange: TimeRangeOption,
+      signal?: AbortSignal,
+      isManualRefresh = false
+    ) => {
+      if (!APP_CONFIG.isDemoMode && !getStoredAuthToken()) {
+        setKpis([]);
+        setEventSeries([]);
+        setSeverityDistribution([]);
+        setAlerts([]);
+        setIncidents([]);
+        setAgents([]);
+        setNetworkSummary(EMPTY_NETWORK_SUMMARY);
+        setNotifications([]);
+        setAuditLogs([]);
+        setError({
+          code: "AUTHENTICATION_REQUIRED",
+          status: 401,
+          message: "Sign in via the profile menu to load live FastAPI SOC telemetry.",
+        });
+        setIsLoading(false);
+        setIsRefreshing(false);
+        return;
+      }
+
+      if (isManualRefresh) {
+        setIsRefreshing(true);
+      } else {
+        setIsLoading(true);
+      }
+      setError(null);
+
+      try {
+        const [
+          analyticsPayload,
+          alertsRes,
+          incidentsRes,
+          agentsRes,
+          networkRes,
+          notificationsRes,
+          auditRes,
+        ] = await Promise.all([
+          fetchOverviewAnalytics({ timeRange: requestedRange }, { signal }),
+          fetchAlerts({ timeRange: requestedRange }, { signal }),
+          fetchIncidents(undefined, { signal }),
+          fetchAgents({ signal }),
+          fetchNetworkSummary({ signal }),
+          fetchNotifications({ signal }),
+          fetchAuditLogs(undefined, { signal }),
+        ]);
+
+        if (signal?.aborted) {
+          return;
+        }
+
+        setKpis(analyticsPayload.kpis);
+        setEventSeries(analyticsPayload.eventSeries);
+        setSeverityDistribution(analyticsPayload.severityDistribution);
+        setProvenance(analyticsPayload.provenance);
+        setAlerts(alertsRes.items);
+        setIncidents(incidentsRes.items);
+        setAgents(agentsRes.items);
+        setNetworkSummary(networkRes);
+        setNotifications(notificationsRes.items);
+        setAuditLogs(auditRes.items);
+        setLastSyncedAt(formatUtcTimestamp(new Date()));
+        hasLoadedInitiallyRef.current = true;
+      } catch (err) {
+        if (signal?.aborted) {
+          return;
+        }
+        setError(normalizeApiError(err));
+      } finally {
+        if (!signal?.aborted) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    },
+    []
+  );
 
   useEffect(() => {
+    hasLoadedInitiallyRef.current = false;
+  }, [authRevision]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    if (!hasLoadedInitiallyRef.current) {
+      void loadAllTelemetry(timeRange, controller.signal, false);
+      return () => controller.abort();
+    }
+
+    if (!APP_CONFIG.isDemoMode && !getStoredAuthToken()) {
+      return;
+    }
+
     let cancelled = false;
-    setIsLoading(true);
-    const timer = window.setTimeout(() => {
-      if (!cancelled) {
-        setIsLoading(false);
-      }
-    }, 220);
+    setIsAnalyticsLoading(true);
+    setError(null);
+
+    void fetchOverviewAnalytics({ timeRange }, { signal: controller.signal })
+      .then((analyticsPayload) => {
+        if (cancelled || controller.signal.aborted) {
+          return;
+        }
+        setKpis(analyticsPayload.kpis);
+        setEventSeries(analyticsPayload.eventSeries);
+        setSeverityDistribution(analyticsPayload.severityDistribution);
+        setProvenance(analyticsPayload.provenance);
+        setLastSyncedAt(formatUtcTimestamp(new Date()));
+      })
+      .catch((err) => {
+        if (cancelled || controller.signal.aborted) {
+          return;
+        }
+        setError(normalizeApiError(err));
+      })
+      .finally(() => {
+        if (!cancelled && !controller.signal.aborted) {
+          setIsAnalyticsLoading(false);
+        }
+      });
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [timeRange]);
+  }, [timeRange, authRevision, loadAllTelemetry]);
 
-  const refreshTelemetry = useCallback(() => {
-    setIsLoading(true);
-    window.setTimeout(() => {
-      const now = new Date();
-      const hh = String(now.getUTCHours()).padStart(2, "0");
-      const mm = String(now.getUTCMinutes()).padStart(2, "0");
-      const ss = String(now.getUTCSeconds()).padStart(2, "0");
-      setLastSyncedAt(`${hh}:${mm}:${ss} UTC`);
-      setIsLoading(false);
-    }, 450);
-  }, []);
+  const refreshTelemetry = useCallback(async () => {
+    await loadAllTelemetry(activeTimeRangeRef.current, undefined, true);
+  }, [loadAllTelemetry]);
+
+  useEffect(() => {
+    if (APP_CONFIG.isDemoMode) {
+      return;
+    }
+    const token = getStoredAuthToken();
+    if (!token) {
+      return;
+    }
+
+    const disconnect = connectTelemetryWebSocket(token, (message) => {
+      if (
+        message.type === "telemetry.ingested" ||
+        message.type === "incident.updated"
+      ) {
+        void loadAllTelemetry(activeTimeRangeRef.current, undefined, true);
+      }
+    });
+
+    return () => disconnect();
+  }, [authRevision, loadAllTelemetry]);
 
   const markNotificationRead = useCallback((id: string) => {
     setNotifications((prev) =>
       prev.map((item) => (item.id === id ? { ...item, read: true } : item))
     );
+    void markNotificationReadRequest(id).catch(() => {
+      // Non-blocking in Phase 1; backend sync error handling can be surfaced in Phase 2.
+    });
   }, []);
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
+    void markAllNotificationsReadRequest().catch(() => {
+      // Non-blocking in Phase 1; backend sync error handling can be surfaced in Phase 2.
+    });
   }, []);
 
   return {
-    kpis: MOCK_KPI_METRICS,
-    eventSeries: MOCK_SECURITY_EVENTS_BY_RANGE[timeRange],
-    severityDistribution: MOCK_SEVERITY_DISTRIBUTION,
-    alerts: MOCK_SECURITY_ALERTS,
-    incidents: MOCK_INCIDENTS,
-    agents: MOCK_AI_AGENTS,
-    networkSummary: MOCK_NETWORK_SUMMARY,
+    kpis,
+    eventSeries,
+    severityDistribution,
+    alerts,
+    incidents,
+    agents,
+    networkSummary,
     notifications,
-    auditLogs: MOCK_AUDIT_LOGS,
+    auditLogs,
     isLoading,
+    isAnalyticsLoading,
+    isRefreshing,
+    error,
+    dataMode: APP_CONFIG.dataMode,
+    isDemoMode: APP_CONFIG.isDemoMode,
+    provenance,
     lastSyncedAt,
     timeRange,
     setTimeRange,

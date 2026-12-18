@@ -1,4 +1,6 @@
 import { RefreshCw } from "lucide-react";
+import { EmptyState } from "@/components/common/EmptyState";
+import { ErrorState } from "@/components/common/ErrorState";
 import { AgentStatusList } from "@/components/dashboard/AgentStatusList";
 import { AlertsDataTable } from "@/components/dashboard/AlertsDataTable";
 import { ActiveIncidentsPanel } from "@/components/dashboard/IncidentCard";
@@ -6,7 +8,9 @@ import { MetricCard } from "@/components/dashboard/MetricCard";
 import { NetworkSummaryCard } from "@/components/dashboard/NetworkSummaryCard";
 import { SecurityEventsChart } from "@/components/dashboard/SecurityEventsChart";
 import { ThreatSeverityChart } from "@/components/dashboard/ThreatSeverityChart";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { SocOverviewState } from "@/hooks/use-soc-data";
 import { cn } from "@/lib/utils";
 
@@ -24,23 +28,41 @@ export function OverviewPage({ socState }: OverviewPageProps) {
     agents,
     networkSummary,
     isLoading,
+    isAnalyticsLoading,
+    isRefreshing,
+    error,
+    isDemoMode,
     lastSyncedAt,
     timeRange,
     setTimeRange,
     refreshTelemetry,
   } = socState;
 
+  const analyticsBusy = isLoading || isAnalyticsLoading || isRefreshing;
+  const fullDataBusy = isLoading || isRefreshing;
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
-            Security Operations Overview
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
+              Security Operations Overview
+            </h1>
+            {isDemoMode && (
+              <Badge
+                variant="outline"
+                className="border-amber-500/30 bg-amber-500/10 font-mono text-[10px] text-amber-300"
+              >
+                DEMO DATA
+              </Badge>
+            )}
+          </div>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Real-time multi-agent threat triage, incident containment posture,
-            and telemetry summary
+            {isDemoMode
+              ? "Simulated multi-agent threat triage, containment posture, and summary metrics (Phase 1 Demo Mode)"
+              : "Multi-agent threat triage, incident containment posture, and telemetry summary"}
           </p>
         </div>
 
@@ -51,26 +73,54 @@ export function OverviewPage({ socState }: OverviewPageProps) {
           <Button
             variant="outline"
             size="sm"
-            onClick={refreshTelemetry}
-            disabled={isLoading}
+            onClick={() => {
+              void refreshTelemetry();
+            }}
+            disabled={fullDataBusy}
             className="h-8 gap-1.5 text-xs"
           >
             <RefreshCw
-              className={cn("h-3.5 w-3.5", isLoading && "animate-spin")}
+              className={cn("h-3.5 w-3.5", fullDataBusy && "animate-spin")}
             />
             Sync Telemetry
           </Button>
         </div>
       </div>
 
+      {error && (
+        <ErrorState
+          message={error.message}
+          details={error.details}
+          onRetry={() => {
+            void refreshTelemetry();
+          }}
+        />
+      )}
+
       {/* KPI Cards */}
-      <section
-        aria-label="Key security metrics"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        {kpis.map((metric) => (
-          <MetricCard key={metric.id} metric={metric} isLoading={isLoading} />
-        ))}
+      <section aria-label="Key security metrics">
+        {analyticsBusy && kpis.length === 0 ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <Skeleton key={idx} className="h-32 w-full rounded-lg" />
+            ))}
+          </div>
+        ) : kpis.length === 0 ? (
+          <EmptyState
+            title="No KPI metrics available"
+            description="No summary metrics were returned for the selected telemetry window."
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {kpis.map((metric) => (
+              <MetricCard
+                key={metric.id}
+                metric={metric}
+                isLoading={analyticsBusy}
+              />
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Security Analytics Charts */}
@@ -83,13 +133,13 @@ export function OverviewPage({ socState }: OverviewPageProps) {
             data={eventSeries}
             timeRange={timeRange}
             onTimeRangeChange={setTimeRange}
-            isLoading={isLoading}
+            isLoading={analyticsBusy}
           />
         </div>
         <div className="lg:col-span-4">
           <ThreatSeverityChart
             data={severityDistribution}
-            isLoading={isLoading}
+            isLoading={analyticsBusy}
           />
         </div>
       </section>
@@ -98,8 +148,13 @@ export function OverviewPage({ socState }: OverviewPageProps) {
       <section aria-label="Recent security alerts">
         <AlertsDataTable
           alerts={alerts}
-          isLoading={isLoading}
+          isLoading={fullDataBusy}
           pageSize={6}
+          description={
+            isDemoMode
+              ? "Prioritized detections from isolated demo telemetry dataset"
+              : "Prioritized detections triaged by multi-agent sensors"
+          }
         />
       </section>
 
@@ -111,17 +166,17 @@ export function OverviewPage({ socState }: OverviewPageProps) {
         <div className="xl:col-span-4">
           <ActiveIncidentsPanel
             incidents={incidents}
-            isLoading={isLoading}
+            isLoading={fullDataBusy}
             limit={4}
           />
         </div>
         <div className="xl:col-span-4">
-          <AgentStatusList agents={agents} isLoading={isLoading} />
+          <AgentStatusList agents={agents} isLoading={fullDataBusy} />
         </div>
         <div className="xl:col-span-4">
           <NetworkSummaryCard
             summary={networkSummary}
-            isLoading={isLoading}
+            isLoading={fullDataBusy}
           />
         </div>
       </section>

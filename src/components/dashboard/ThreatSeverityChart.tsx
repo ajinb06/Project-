@@ -1,4 +1,5 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import { EmptyState } from "@/components/common/EmptyState";
 import {
   Card,
   CardContent,
@@ -65,6 +66,11 @@ export function ThreatSeverityChart({
       <CardContent className="flex flex-1 flex-col justify-between pt-5">
         {isLoading ? (
           <Skeleton className="h-[250px] w-full" />
+        ) : data.length === 0 || totalCount === 0 ? (
+          <EmptyState
+            title="No severity breakdown available"
+            description="No classified threat tiers were returned for the active query."
+          />
         ) : (
           <>
             <div className="relative h-[200px] w-full">

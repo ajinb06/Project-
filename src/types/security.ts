@@ -12,11 +12,20 @@ export type AgentOperationalStatus =
   | "active"
   | "analyzing"
   | "idle"
-  | "degraded";
+  | "degraded"
+  | "disconnected"
+  | "unavailable";
 
 export type NetworkNodeState = "healthy" | "at_risk" | "isolated";
 
 export type TimeRangeOption = "1H" | "6H" | "24H" | "7D";
+
+export type DataSourceMode = "demo" | "api";
+
+export type TelemetryProvenance =
+  | "verified_telemetry"
+  | "ai_hypothesis"
+  | "demo_mock";
 
 export type KpiIconType =
   | "activity"
@@ -82,12 +91,7 @@ export interface Incident {
 
 export interface AiAgentInfo {
   id: string;
-  name:
-    | "Detection Agent"
-    | "Correlation Agent"
-    | "Threat Intelligence Agent"
-    | "Investigation Agent"
-    | "Reporting Agent";
+  name: string;
   codeName: string;
   role: string;
   status: AgentOperationalStatus;
@@ -123,6 +127,30 @@ export interface NetworkSecuritySummary {
   blockedConnections24h: number;
   affectedNodeCount: number;
   affectedNodes: NetworkNodeRisk[];
+}
+
+export interface TopologySegmentSummary {
+  id: string;
+  name: string;
+  nodeCount: number;
+  atRiskCount: number;
+  isolatedCount: number;
+}
+
+export interface TopologyEdge {
+  id: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  protocol?: string;
+  suspicious?: boolean;
+}
+
+export interface TopologyGraphData {
+  nodes: NetworkNodeRisk[];
+  edges: TopologyEdge[];
+  segments: TopologySegmentSummary[];
+  provenance: TelemetryProvenance;
+  isInteractiveReady: boolean;
 }
 
 export interface SocNotification {
@@ -168,4 +196,108 @@ export interface GlobalSearchResult {
   subtitle: string;
   severity?: ThreatSeverity;
   route: string;
+}
+
+export interface InvestigationStep {
+  id: string;
+  order: number;
+  title: string;
+  stage: "detection" | "correlation" | "containment";
+  summary: string;
+  agentName: string;
+  confidence?: number;
+  provenance: TelemetryProvenance;
+  requiresAnalystApproval?: boolean;
+}
+
+export interface IncidentInvestigationRecord {
+  incidentId: string;
+  provenance: TelemetryProvenance;
+  summary: string;
+  analystApprovalRequired: boolean;
+  containmentStatus: "pending_analyst_approval" | "not_requested" | "approved";
+  steps: InvestigationStep[];
+  evidenceRefs: string[];
+}
+
+export interface ReportTemplate {
+  id: string;
+  title: string;
+  description: string;
+  format: "PDF" | "JSON" | "CSV";
+  scope: "incidents" | "audit" | "executive";
+  operational: boolean;
+}
+
+export interface OverviewAnalyticsPayload {
+  kpis: KpiMetric[];
+  eventSeries: SecurityEventPoint[];
+  severityDistribution: SeverityDistributionItem[];
+  provenance: TelemetryProvenance;
+}
+
+export interface ApiErrorShape {
+  code: string;
+  message: string;
+  status?: number;
+  details?: string;
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AlertsQueryParams {
+  search?: string;
+  severity?: ThreatSeverity | "all";
+  status?: AlertStatus | "all";
+  timeRange?: TimeRangeOption;
+}
+
+export interface IncidentsQueryParams {
+  severity?: ThreatSeverity | "all";
+  status?: IncidentStatus | "all";
+}
+
+export interface AnalyticsQueryParams {
+  timeRange: TimeRangeOption;
+}
+
+export interface AuditQueryParams {
+  actorType?: AuditLogEntry["actorType"] | "all";
+  outcome?: AuditLogEntry["outcome"] | "all";
+}
+
+export interface GlobalSearchParams {
+  query: string;
+  limit?: number;
+}
+
+export interface SettingDescriptor {
+  id: string;
+  label: string;
+  value: string;
+  description: string;
+  operational: boolean;
+  category: "runtime" | "security_policy" | "display";
+}
+
+export interface AuthUserProfile {
+  id: number;
+  username: string;
+  email: string;
+  fullName: string;
+  roles: string[];
+  permissions: string[];
+  isActive: boolean;
+}
+
+export interface AuthTokenResponse {
+  accessToken: string;
+  tokenType: string;
+  expiresIn: number;
+  user: AuthUserProfile;
 }

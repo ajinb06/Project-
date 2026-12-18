@@ -8,6 +8,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { EmptyState } from "@/components/common/EmptyState";
 import {
   Card,
   CardContent,
@@ -135,6 +136,11 @@ export function SecurityEventsChart({
           <div className="space-y-3">
             <Skeleton className="h-[250px] w-full" />
           </div>
+        ) : data.length === 0 ? (
+          <EmptyState
+            title="No event telemetry for selected window"
+            description={`No security event series returned for the ${timeRange} window.`}
+          />
         ) : (
           <>
             <div className="h-[250px] w-full">
